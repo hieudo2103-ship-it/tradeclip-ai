@@ -1,0 +1,51 @@
+# TradeClip AI — Tauri 2 backend (src-tauri)
+#
+# Real dependencies (pinned 2026-11-28). No API keys, licence keys or
+# secrets are stored in this repo — ever. See ../../README.md and
+# ../../docs/platforms.md.
+
+[package]
+name = "tradeclip-ai"
+version = "0.1.0"
+description = "TradeClip AI — desktop app (Windows only) for short trader/forex videos. Hybrid Local-first."
+authors = ["Hieu"]
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2" }
+# NOTE: Tauri 2 has no "shell-open" feature — opening files/URLs is
+# tauri-plugin-opener (above). Fixed 2026-11-28 after `cargo check`
+# reported the feature does not exist.
+tauri-plugin-opener = "2"
+tauri-plugin-store = "2"
+# OS credential store: Windows Credential Manager / macOS Keychain.
+# Licence key + customer BYOK API keys live here, never in plain text.
+keyring = "3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Licence server, price/news, BYOK cloud APIs (all outbound HTTPS only).
+reqwest = { version = "0.12", features = ["json", "rustls-tls"] }
+tokio = { version = "1", features = ["full"] }
+# Per-user seed + Hardware ID hashing.
+sha2 = "0.10"
+chrono = "0.4"
+
+# NOTE (2026-11-28): sysinfo was evaluated for the Hardware ID and
+# deliberately NOT added. sysinfo exposes no stable cross-platform
+# machine UUID — only hostname / CPU / OS info, which can change and
+# is not a stable machine binding. The Hardware ID here (see
+# src/main.rs `compute_hardware_id`) hashes OS-provided machine-id
+# files where available (/etc/machine-id, /var/lib/dbus/machine-id)
+# plus OS + arch + hostname. The exact identifier set MUST be verified
+# on a real Windows PC and a real Mac before release (CHECKLIST.md §5,
+# §7, §8); on Windows that may mean reading the machine GUID from the
+# registry, on macOS the IOPlatformUUID via IOKit — both need a small
+# platform-specific addition, not a sysinfo dependency.
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

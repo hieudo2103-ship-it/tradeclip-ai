@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Microphone: only for the 3-8s voice-clone sample. If denied, the app
+	     degrades gracefully to preset voices (see docs/platforms.md §3). -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>App cần micro để ghi mẫu giọng 3-8 giây cho tính năng nhân bản giọng (voice clone). Nếu bạn từ chối, app vẫn dùng được các giọng đọc có sẵn.</string>
+</dict>
+</plist>
