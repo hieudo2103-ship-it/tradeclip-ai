@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"Default capabilities for TradeClip AI: core window + opener (open export folder). Licence storage and secrets are accessed from Rust (tauri-plugin-store / keyring), not from JS, so they need no JS permissions here.","local":true,"windows":["main"],"permissions":["core:default","opener:allow-open-path","opener:allow-open-url"]}}
