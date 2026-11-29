@@ -1,0 +1,8 @@
+# Local dev secrets for `wrangler dev --local`.
+# Copy to .dev.vars and fill in. NEVER commit .dev.vars.
+#   cp .dev.vars.example .dev.vars
+# Hash a password:  printf '%s' 'mat-khau-cua-ban' | sha256sum
+ADMIN_USER=hieu
+ADMIN_PASSWORD_HASH=
+ADMIN_TOKEN_SECRET=
+SEED_DEMO=false

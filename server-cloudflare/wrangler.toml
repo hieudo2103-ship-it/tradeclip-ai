@@ -1,0 +1,30 @@
+# TradeClip — Licence + Customer Server on Cloudflare
+# Scope: ONLY key + customer management. No TTS, rendering, video,
+# news, or BYOK API handling.
+# Docs: README.md in this folder.
+name = "tradeclip-licence"
+main = "src/worker.js"
+compatibility_date = "2026-11-28"
+compatibility_flags = ["nodejs_compat"]
+
+# Workers on the free tier: 100,000 requests/day, 10 ms CPU per request
+# (higher on paid). This Worker is a small JSON API, well within that.
+# D1 on the free tier: 5 GB storage, 5M rows read/day, 100k rows written/day.
+
+[[d1_databases]]
+binding = "DB"
+database_name = "tradeclip-licence"
+# database_id is filled in by `npx wrangler d1 create tradeclip-licence`
+# (see README.md). Local dev works without it (--local uses a local D1).
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+[vars]
+# Set to "false" to disable the demo seed (see scripts/seed-demo.sql).
+# The Worker itself never auto-seeds in production; seed only via the
+# script, on a local / test database.
+SEED_DEMO = "false"
+ADMIN_USER = "hieu"
+
+# Secrets (never in this file — set with `wrangler secret put`):
+#   ADMIN_PASSWORD_HASH  SHA-256 hex of the admin password
+#   ADMIN_TOKEN_SECRET   long random string for signing admin tokens
