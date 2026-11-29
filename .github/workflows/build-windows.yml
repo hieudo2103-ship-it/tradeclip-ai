@@ -38,6 +38,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
+          projectPath: src-tauri
           args: --target x86_64-pc-windows-msvc
 
       - name: Upload Windows installer (.exe/.msi)
