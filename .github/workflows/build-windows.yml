@@ -1,0 +1,51 @@
+# Build Windows .exe / .msi cho TradeClip AI — chạy trên GitHub Actions runner Windows
+# Cách dùng (xem README.md mục "Build .exe trên GitHub Actions"):
+# 1. Tạo repo GitHub mới (private cũng được), push toàn bộ thư mục trader-video-app lên.
+# 2. Vào tab Actions của repo -> chọn "Build Windows (.exe/.msi)" -> Run workflow.
+# 3. Chờ build xong (khoảng 10-20 phút lần đầu), vào run đó -> Artifacts ->
+#    tải "TradeClip-Windows" về, trong đó có file .exe (NSIS) và .msi (WiX).
+# Không cần máy Windows, không cần tài khoản Apple, không cần ký code để chạy thử
+# (Windows SmartScreen có thể hiện cảnh báo vì chưa ký — bấm "More info" -> "Run anyway").
+name: Build Windows (.exe/.msi)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Setup Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build frontend + Tauri (Windows x64)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          args: --target x86_64-pc-windows-msvc
+
+      - name: Upload Windows installer (.exe/.msi)
+        uses: actions/upload-artifact@v4
+        with:
+          name: TradeClip-Windows
+          path: |
+            src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+            src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi
+          if-no-files-found: error
+          retention-days: 30
