@@ -1,0 +1,20 @@
+# TradeClip AI — Python bridge dependencies
+# Installed on the customer's machine alongside the app (NOT in the repo).
+# torch is NOT required: the VieNeu v3 Turbo CPU path and KorvaTTS both run
+# on ONNX Runtime (torch-free). Only install torch if a CUDA GPU build is
+# wanted (VieNeu GPU path) — see scripts/download-models.sh.
+#
+# Install:  pip install -r python/requirements.txt
+
+faster-whisper>=1.0      # per-word caption timestamps from finished TTS audio
+onnxruntime>=1.20        # CPU inference for VieNeu v3 Turbo + KorvaTTS
+numpy>=1.26              # audio arrays (SFX synthesis, WAV I/O)
+soundfile>=0.12          # WAV read/write (used by render/sfx helpers)
+requests>=2.31           # price/news fetch in chart_data.py (optional source)
+Pillow>=10.0             # video frame drawing in render.py
+
+# TTS SDKs — installed by scripts/download-models.sh, listed here for reference:
+#   vieneu>=3.8        # VieNeu-TTS v3 Turbo SDK (primary voice engine)
+#   korvatts>=0.1      # KorvaTTS SDK (secondary, code-switching)
+# They are NOT pinned here because both projects are young and move fast;
+# the download script pins the versions it was tested with.
