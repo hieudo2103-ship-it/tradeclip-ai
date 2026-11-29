@@ -23,6 +23,12 @@
   "bundle": {
     "active": true,
     "category": "Video",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
     "copyright": "Copyright (c) Hieu — TradeClip AI",
     "longDescription": "TradeClip AI — desktop app (Windows only) that produces short vertical trading/forex videos. Hybrid Local-first: offline core with local Vietnamese TTS, chart and rendering; optional cloud AI via the customer's own API keys (BYOK).",
     "resources": [],
