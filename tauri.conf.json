@@ -1,0 +1,52 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:"
+    },
+    "windows": [
+      {
+        "height": 860,
+        "minHeight": 640,
+        "minWidth": 1024,
+        "title": "TradeClip AI",
+        "width": 1280
+      }
+    ]
+  },
+  "build": {
+    "beforeBuildCommand": "npm run build",
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "frontendDist": "../dist"
+  },
+  "bundle": {
+    "active": true,
+    "category": "Video",
+    "copyright": "Copyright (c) Hieu — TradeClip AI",
+    "longDescription": "TradeClip AI — desktop app (Windows + macOS) that produces short vertical trading/forex videos. Hybrid Local-first: offline core with local Vietnamese TTS, chart and rendering; optional cloud AI via the customer's own API keys (BYOK).",
+    "macOS": {
+      "frameworks": [],
+      "infoPlist": "Info.plist",
+      "minimumSystemVersion": "11.0"
+    },
+    "resources": [],
+    "shortDescription": "Produce short trader/forex videos for TikTok, Shorts and Reels.",
+    "targets": [
+      "nsis",
+      "msi",
+      "dmg",
+      "app"
+    ],
+    "windows": {
+      "nsis": {
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico"
+      }
+    }
+  },
+  "identifier": "com.tradeclip.app",
+  "plugins": {},
+  "productName": "TradeClip AI",
+  "version": "0.1.0"
+}
