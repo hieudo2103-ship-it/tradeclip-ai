@@ -1,0 +1,1 @@
+{"description":"Licence + customer server for TradeClip AI (desktop app). Node built-ins only, SQLite file DB.","engines":{"node":">=22"},"name":"tradeclip-licence-server","private":true,"scripts":{"start":"node src/server.js","test":"node test/test-server.js"},"type":"module","version":"1.0.0"}
