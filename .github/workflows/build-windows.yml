@@ -31,17 +31,25 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       # "Full" install: the app bundles ffmpeg.exe (LGPL static build).
-      # It is gitignored (105 MB) and cannot be uploaded via the browser,
+      # It is gitignored (~132 MB) and cannot be uploaded via the browser,
       # so the workflow downloads it fresh at build time and verifies the
-      # SHA-256 measured on 2026-11-29. The LGPL guard fails the build if
+      # SHA-256 measured on 2026-11-30. The LGPL guard fails the build if
       # the binary was ever built with GPL / non-free components.
-      - name: Download FFmpeg (LGPL static build, gyan.dev)
+      # Source: BtbN/FFmpeg-Builds (repo moved to FFmpeg-Builds org),
+      # asset ffmpeg-n9.1-latest-win64-lgpl-9.1.zip in the rolling "latest"
+      # release. It is rebuilt over time within the 9.1 branch, so this
+      # SHA can go stale — a mismatch fails loudly; re-download and update
+      # it (and python/setup_manifest.json). NEVER use gyan.dev 9.1
+      # "essentials": its binary contains --enable-gpl (verified 2026-11-30
+      # from the binary itself); build run #4 failed on the LGPL guard
+      # because of it.
+      - name: Download FFmpeg (LGPL static build, BtbN/FFmpeg-Builds)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $zip = 'ffmpeg-9.1-essentials_build.zip'
-          $url = 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip'
-          $wantSha = 'b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd'
+          $zip = 'ffmpeg-n9.1-latest-win64-lgpl-9.1.zip'
+          $url = 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.1-latest-win64-lgpl-9.1.zip'
+          $wantSha = 'e9e98ab3fbd5910fcb4b6dc8adea654cc82641e62af46de8d31ceb3e78b67136'
           Invoke-WebRequest -Uri $url -OutFile $zip -MaximumRedirection 5
           $actualSha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           if ($actualSha -ne $wantSha) {
@@ -52,7 +60,7 @@ jobs:
           if (-not $exe) { throw 'ffmpeg.exe not found in the downloaded archive' }
           New-Item -ItemType Directory -Force -Path sidecars/windows-x64 | Out-Null
           Copy-Item $exe.FullName sidecars/windows-x64/ffmpeg.exe
-          # LGPL guard: the essentials build must NOT enable GPL/non-free.
+          # LGPL guard: the build must NOT enable GPL/non-free.
           $ver = & sidecars/windows-x64/ffmpeg.exe -version
           if ($ver -match '--enable-gpl|--enable-nonfree') {
             throw "FFmpeg build is NOT LGPL (GPL/non-free flags present): $ver"
