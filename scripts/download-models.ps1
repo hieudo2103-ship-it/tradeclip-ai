@@ -120,20 +120,20 @@ if ($What -eq "all" -or $What -eq "codec-only") {
     }
 }
 
-# --- FFmpeg 9.1 essentials (LGPL, gyan.dev) ---
+# --- FFmpeg 9.1 LGPL static (BtbN/FFmpeg-Builds) ---
 if ($What -eq "all" -or $What -eq "ffmpeg-only") {
-    Write-Host "== FFmpeg 9.1 essentials (LGPL, gyan.dev) =="
+    Write-Host "== FFmpeg 9.1 LGPL static (BtbN/FFmpeg-Builds) =="
     $zip = Join-Path $env:TEMP "ffmpeg-essentials.zip"
     $exeDest = Join-Path $SidecarsDir "ffmpeg.exe"
-    $exeSize = 110590976
+    $exeSize = 138398208
     if ($DryRun) {
-        Write-Host "  [dry-run] https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip -> $zip, then extract ffmpeg.exe to $exeDest"
+        Write-Host "  [dry-run] https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.1-latest-win64-lgpl-9.1.zip -> $zip, then extract ffmpeg.exe to $exeDest"
     } elseif ((Test-Path $exeDest -PathType Leaf) -and ((Get-Item $exeDest).Length -eq $exeSize)) {
         Write-Host "  exists, size OK, skipping: $exeDest"
     } else {
-        Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip" -OutFile $zip -UseBasicParsing -MaximumRedirection 5
+        Invoke-WebRequest -Uri "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.1-latest-win64-lgpl-9.1.zip" -OutFile $zip -UseBasicParsing -MaximumRedirection 5
         $sha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-        if ($sha -ne "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd") { throw "FFmpeg zip SHA-256 mismatch: got $sha" }
+        if ($sha -ne "e9e98ab3fbd5910fcb4b6dc8adea654cc82641e62af46de8d31ceb3e78b67136") { throw "FFmpeg zip SHA-256 mismatch: got $sha" }
         $tmp = Join-Path $env:TEMP "ffmpeg-extract"
         if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
         Expand-Archive $zip -DestinationPath $tmp

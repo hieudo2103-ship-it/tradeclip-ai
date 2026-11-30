@@ -125,22 +125,22 @@ case "$WHAT" in all|codec-only)
   ;;
 esac
 
-# --- FFmpeg 9.1 essentials (LGPL, gyan.dev) ---
+# --- FFmpeg 9.1 LGPL static (BtbN/FFmpeg-Builds) ---
 # On Linux this only downloads the Windows sidecar for reference / CI;
 # the Linux dev machine uses its own system ffmpeg.
 case "$WHAT" in all|ffmpeg-only)
-  echo "== FFmpeg 9.1 essentials (LGPL, gyan.dev) =="
+  echo "== FFmpeg 9.1 LGPL static (BtbN/FFmpeg-Builds) =="
   ZIP="$(mktemp --suffix=.zip)"
   EXE_DEST="$SIDECARS_DIR/ffmpeg.exe"
-  EXE_SIZE=110590976
+  EXE_SIZE=138398208
   if [ "$DRY_RUN" = 1 ]; then
-    echo "  [dry-run] https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip -> $ZIP, then extract ffmpeg.exe to $EXE_DEST"
+    echo "  [dry-run] https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.1-latest-win64-lgpl-9.1.zip -> $ZIP, then extract ffmpeg.exe to $EXE_DEST"
   elif [ -f "$EXE_DEST" ] && [ "$(stat -c%s "$EXE_DEST")" = "$EXE_SIZE" ]; then
     echo "  exists, size OK, skipping: $EXE_DEST"
   else
-    curl -fsSL -L -o "$ZIP" "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip"
+    curl -fsSL -L -o "$ZIP" "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.1-latest-win64-lgpl-9.1.zip"
     SHA="$(sha256sum "$ZIP" | cut -d' ' -f1)"
-    if [ "$SHA" != "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd" ]; then echo "FFmpeg zip SHA-256 mismatch: got $SHA" >&2; exit 1; fi
+    if [ "$SHA" != "e9e98ab3fbd5910fcb4b6dc8adea654cc82641e62af46de8d31ceb3e78b67136" ]; then echo "FFmpeg zip SHA-256 mismatch: got $SHA" >&2; exit 1; fi
     TMP="$(mktemp -d)"
     unzip -q "$ZIP" -d "$TMP"
     EXE="$(find "$TMP" -name ffmpeg.exe | head -n 1)"
