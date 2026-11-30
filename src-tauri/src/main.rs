@@ -698,6 +698,9 @@ fn python_env(app: &tauri::AppHandle) -> Vec<(String, String)> {
 /// Locate a Python bridge script. Search order:
 ///   1. env override (TRADECLIP_TTS_BRIDGE / TRADECLIP_RENDER_SCRIPT)
 ///   2. <resource_dir>/python/<script>  (bundled app)
+///   2b. <resource_dir>/<script> (bundled app, flattened layout — Tauri
+///       may lay a directory resource out without the folder name, so
+///       the same file is also tried bare under the resource dir)
 ///   3. <current_dir>/python/<script>   (dev run from project root)
 ///   4. <exe_dir>/../../../python/<script> (dev run from src-tauri/target/*)
 ///   5. <exe_dir>/resources/python/<script> (installed app, extra safety)
@@ -712,6 +715,7 @@ fn find_bridge(app: &tauri::AppHandle, env_var: &str, script: &str) -> Option<Pa
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Ok(res) = app.path().resource_dir() {
         candidates.push(res.join("python").join(script));
+        candidates.push(res.join(script));
     }
     if let Ok(cwd) = std::env::current_dir() {
         candidates.push(cwd.join("python").join(script));
@@ -720,7 +724,9 @@ fn find_bridge(app: &tauri::AppHandle, env_var: &str, script: &str) -> Option<Pa
         if let Some(dir) = exe.parent() {
             candidates.push(dir.join("../../../python").join(script));
             candidates.push(dir.join("resources").join("python").join(script));
+            candidates.push(dir.join("resources").join(script));
             candidates.push(dir.join("python").join(script));
+            candidates.push(dir.join(script));
         }
     }
     if let Some(manifest_dir) = option_env!("CARGO_MANIFEST_DIR") {

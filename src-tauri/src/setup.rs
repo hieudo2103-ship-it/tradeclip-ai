@@ -37,6 +37,17 @@ use crate::{app_data_dir, find_bridge_file, find_ffmpeg, find_python_runtime, mo
 /// depending on a resource file being present.
 pub const MANIFEST_JSON: &str = include_str!("../../python/setup_manifest.json");
 
+/// The pip requirements files, embedded at compile time.
+/// FIX 2026-11-30: the setup used to look for requirements-runtime.txt
+/// as a bundled resource file (resource_dir/python/...), but on a real
+/// installed Windows build that path does not exist — Tauri lays bundled
+/// resources out differently than the code assumed — so the first-run
+/// setup failed at "Đang cài pip" with "Không tìm thấy file
+/// requirements-runtime.txt trong bản cài". Embedding the (tiny) files
+/// removes the runtime path dependency entirely.
+const REQUIREMENTS_TXT: &str = include_str!("../../python/requirements-runtime.txt");
+const REQUIREMENTS_NODEPS_TXT: &str = include_str!("../../python/requirements-runtime-nodeps.txt");
+
 const PACKAGES_MARKER: &str = ".tradeclip-packages-installed";
 
 // ---------------------------------------------------------------------------
@@ -782,11 +793,23 @@ async fn install_python(
         .await
         .map_err(|e| format!("Cài pip thất bại: {}", e))?;
 
-        let req_dir = find_bridge_file(app, "requirements-runtime.txt")
-            .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-            .ok_or_else(|| {
-                "Không tìm thấy file requirements-runtime.txt trong bản cài.".to_string()
-            })?;
+        // FIX 2026-11-30: requirements are embedded in the binary (see
+        // REQUIREMENTS_TXT above) instead of read from the bundled
+        // python/ folder — on the installed Windows build that folder is
+        // not where the old code looked, so setup failed here with
+        // "Không tìm thấy file requirements-runtime.txt trong bản cài".
+        // Write the embedded files to app-data and install from there.
+        let req_dir = app_data_dir(app)
+            .ok_or_else(|| "Không xác định được thư mục dữ liệu của app.".to_string())?
+            .join("setup");
+        fs::create_dir_all(&req_dir).map_err(|e| e.to_string())?;
+        fs::write(req_dir.join("requirements-runtime.txt"), REQUIREMENTS_TXT)
+            .map_err(|e| e.to_string())?;
+        fs::write(
+            req_dir.join("requirements-runtime-nodeps.txt"),
+            REQUIREMENTS_NODEPS_TXT,
+        )
+        .map_err(|e| e.to_string())?;
         emit_stage(
             app,
             "python",
