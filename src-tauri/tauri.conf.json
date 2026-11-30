@@ -31,7 +31,10 @@
     ],
     "copyright": "Copyright (c) Hieu — TradeClip AI",
     "longDescription": "TradeClip AI — desktop app (Windows only) that produces short vertical trading/forex videos. Hybrid Local-first: offline core with local Vietnamese TTS, chart and rendering; optional cloud AI via the customer's own API keys (BYOK).",
-    "resources": [],
+    "resources": [
+      "../python",
+      "../sidecars/windows-x64/ffmpeg.exe"
+    ],
     "shortDescription": "Produce short trader/forex videos for TikTok, Shorts and Reels.",
     "targets": [
       "nsis",

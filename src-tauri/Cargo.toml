@@ -32,6 +32,8 @@ tokio = { version = "1", features = ["full"] }
 # Per-user seed + Hardware ID hashing.
 sha2 = "0.10"
 chrono = "0.4"
+# First-run setup (src/setup.rs): streaming downloads + zip extraction.
+zip = "4"
 
 # NOTE (2026-11-28): sysinfo was evaluated for the Hardware ID and
 # deliberately NOT added. sysinfo exposes no stable cross-platform
