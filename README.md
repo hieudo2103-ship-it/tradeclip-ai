@@ -233,3 +233,24 @@ trader-video-app/
 4. Cài thử trên máy Windows thật. Windows SmartScreen có thể hiện cảnh báo vì app chưa ký code — bấm "More info" → "Run anyway".
 
 Lưu ý: bản build này chưa có model TTS (VieNeu/Korva chưa tải), nên video xuất ra sẽ không có giọng đọc cho tới khi chạy `scripts/download-models.ps1` trên máy build hoặc bundle model vào installer (xem CHECKLIST).
+
+## Bản cài "full" — cài xong dùng luôn (từ 2026-11-29)
+
+Khách cài xong KHÔNG phải cài thêm Python / FFmpeg / model bằng tay.
+
+**Cái gì đi kèm installer (~113 MB):**
+- Thư mục `python/` (TTS bridge, render, SFX, chart data) qua `resources` trong `src-tauri/tauri.conf.json`.
+- `ffmpeg.exe` (~105 MB, LGPL 9.1 essentials của gyan.dev). File này bị gitignore nên **không push lên GitHub được** — workflow GitHub Actions tự tải lúc build (bước "Download FFmpeg"), kiểm tra SHA-256 của file zip và kiểm tra `ffmpeg -version` không có cờ GPL/non-free. `ffprobe.exe` không đóng gói — `render.py` tự đọc thông tin video bằng `ffmpeg -i` khi không có ffprobe.
+
+**Cái gì app tự tải ở lần chạy đầu (màn hình "Cài đặt lần đầu", hiện trước màn hình kích hoạt key):**
+- Python 3.12.10 embeddable (~10,6 MB) + pip + bộ thư viện tối thiểu (29 wheel, 117 MB: onnxruntime, faster-whisper, Pillow, numpy, soundfile, requests + `vieneu==3.8.5` / `korvatts==0.1.3` / `faster-whisper==1.2.1` cài `--no-deps`).
+- Giọng VieNeu v3 Turbo int8 (~158 MB) + codec MOSS (~86 MB) — bắt buộc.
+- faster-whisper base (~141 MB) — mặc định chọn, để phụ đề theo timing từng từ thật.
+- Tùy chọn: KorvaTTS (~382 MB), VieNeu fp32 (~453 MB, chỉ khi int8 bị méo tiếng trên CPU không có VNNI).
+- Tổng lần tải đầu bắt buộc ≈ **374 MB** (Python + wheel + VieNeu int8 + codec); cộng whisper mặc định ≈ **515 MB**. Tất cả model nếu tải hết ≈ 785 MiB.
+
+**Vì sao không đóng gói Python + model kèm installer:** đã đo thực tế — 117 MB wheel cài xong thành ~524 MB trên ổ đĩa; cộng model ~785 MB + FFmpeg 105 MB thì installer sẽ >900 MB, GitHub Actions artifact + upload qua browser không chịu nổi. Tải lần đầu trong app là lựa chọn đã chốt (xem `python/setup_manifest.json` — tên file + kích thước đã xác minh trên Hugging Face ngày 2026-11-29; model kiểm tra bằng đúng kích thước, HF không công bố SHA-256 từng file).
+
+**Code liên quan:** lệnh Rust `setup_status` / `setup_run` (`src-tauri/src/setup.rs`, sự kiện tiến trình `setup-progress`), màn hình frontend `src/pages/Setup.ts` (móc vào `src/main.ts` trước key gate; mở lại từ popup tài khoản → "Cài đặt lần đầu"). Script tải tay cho dev: `scripts/download-models.ps1` / `.sh` (sinh từ manifest bằng `scripts/generate-download-scripts.py`).
+
+**Chưa kiểm chứng (chờ build Windows trên GitHub Actions):** toàn bộ luồng setup thật trên Windows (tải Python embeddable + pip install, tải model, `setup_run`), màn hình Setup hiển thị, ffmpeg đóng gói, voiceover thật + render MP4 thật.

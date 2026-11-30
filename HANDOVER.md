@@ -57,7 +57,9 @@
 - Licence client đã sửa để khớp server thật: gọi `/api/v1/activate`, đọc `expires_at`/`videos_left`/`videos_limit`/`machines_quota`.
 - Nút Export đã nối thật: validator → tạo audio TTS trước → build project JSON → render MP4.
 - **CHƯA CÓ file .exe/.msi/.dmg.** Chưa có release build, chưa ký, chưa có runner Windows/Mac.
+  → ĐÃ CÓ từ 2026-11-29: build Windows run #3 trên GitHub Actions THÀNH CÔNG — `TradeClip AI_0.1.0_x64-setup.exe` (3,00 MiB, NSIS) + `.msi` (4,22 MiB, WiX). Nhưng bản đó chỉ là khung app (7 MB): KHÔNG có `python/`, KHÔNG có FFmpeg, KHÔNG có model giọng — xem mục 4.7 (bản "full").
 - **CHƯA TẢI model TTS** (VieNeu ~330-750MB, Korva). Chưa cài faster-whisper/onnxruntime → chưa có voiceover thật.
+  → Từ 2026-11-29: model KHÔNG đi kèm installer mà do app tự tải ở lần chạy đầu (mục 4.7). Tên file + kích thước thật đã xác minh trên Hugging Face, ghi trong `python/setup_manifest.json`.
 - **CHƯA CHỌN nguồn giá H1 thật + nguồn lịch kinh tế** (cần Hiếu quyết nhà cung cấp/chi phí).
 - HyperFrames chưa tích hợp (render hiện dùng Pillow + FFmpeg trực tiếp).
 
@@ -67,11 +69,31 @@
 - Server chỉ lưu dữ liệu licence/khách, KHÔNG lưu video/upload/API key BYOK của khách. Request chứa field API key bị từ chối 400.
 - Admin login: Hiếu tự đặt `ADMIN_PASSWORD_HASH` + `ADMIN_TOKEN_SECRET`, không có mật khẩu ghi cứng trong code.
 
-### 4.5 Build .exe bằng GitHub Actions (đã chuẩn bị xong, chưa chạy lần nào)
+### 4.5 Build .exe bằng GitHub Actions (đã chạy thành công lần đầu 2026-11-29)
 - File: `.github/workflows/build-windows.yml` (đã kiểm tra YAML pass).
 - Repo GitHub của Hiếu: `hieudo2103-ship-it / tradeclip-ai` — https://github.com/hieudo2103-ship-it/tradeclip-ai
 - Cách chạy: push code lên repo → tab Actions → "Build Windows (.exe/.msi)" → Run workflow → chờ 10-20 phút → Artifacts → tải "TradeClip-Windows" (chứa .exe NSIS + .msi WiX).
+- Run #1 (22:57) lỗi: thiếu `projectPath: src-tauri`. Run #2 (23:10) lỗi: thiếu `bundle.icon` + thiếu 3 file PNG icon. Run #3 (23:28) **THÀNH CÔNG trong 6 phút** — artifact 7 MB, SHA256 `c419c685d753587b71ec30e269a891079c40a6a896c4d772751ad7a43c8dcf33`. Build chưa ký → Windows SmartScreen sẽ cảnh báo ("More info" → "Run anyway").
+- **Workflow tải FFmpeg lúc build** (bước "Download FFmpeg"): `ffmpeg.exe` 105 MB bị gitignore nên không push lên repo được — workflow tự tải bản LGPL 9.1 essentials của gyan.dev, kiểm tra SHA-256 của file zip, giải nén lấy `ffmpeg.exe`, kiểm tra `ffmpeg -version` không có cờ `--enable-gpl`/`--enable-nonfree` (LGPL guard). Nếu bước này lỗi, build dừng lại.
 - Lưu ý: Muse hiện tại CHƯA đăng nhập GitHub (`gh auth status`: not logged in), nên KHÔNG tự push code lên repo của Hiếu được. Hiếu phải tự upload code lên repo qua web, hoặc cấp quyền cho Muse mới trên máy Windows (đăng nhập `gh auth login` ở máy đó, hoặc thêm Muse làm collaborator).
+
+### 4.7 Bản cài "full" — cài xong dùng luôn (làm ngày 2026-11-29)
+Khách cài xong KHÔNG phải cài thêm Python/FFmpeg/model bằng tay. Cách làm:
+- **Đóng gói kèm installer:** thư mục `python/` (tts_bridge, render, sfx, chart_data, requirements-runtime*.txt, setup_manifest.json) qua `resources` trong `tauri.conf.json`, và `ffmpeg.exe` (~105 MB, LGPL 9.1 essentials của gyan.dev) qua `sidecars/windows-x64/ffmpeg.exe`. `ffmpeg.exe` bị gitignore (105 MB, không upload qua web được) nên workflow GitHub Actions tự tải lúc build (mục 4.5). `ffprobe.exe` KHÔNG đóng gói — `render.py` tự đọc thông tin video bằng `ffmpeg -i` khi không có ffprobe.
+- **Python + thư viện: KHÔNG đóng gói kèm installer.** Đã đo thực tế 2026-11-29: 117 MB wheel tối thiểu → cài xong ~524 MB trên ổ đĩa; cộng model ~785 MB + FFmpeg 105 MB thì installer sẽ >900 MB, GitHub Actions artifact + upload qua browser không chịu nổi, khách cũng không muốn tải file to vậy. Thay vào đó app tự tải ở lần chạy đầu (dưới đây).
+- **Cài đặt lần đầu (first-run setup):** màn hình hiện TRƯỚC màn hình kích hoạt key, chạy 1 lần duy nhất, có thanh tiến trình + kiểm tra kích thước từng file:
+  1. Python 3.12.10 embeddable (~10,6 MB zip, SHA-256 đã pin) → giải nén vào `%APPDATA%/com.tradeclip.app/python-runtime/`, bật `import site` trong `python312._pth`, chạy get-pip.py, rồi `pip install` bộ tối thiểu (29 wheel, 117 MB: onnxruntime, faster-whisper, Pillow, numpy, soundfile, requests + `vieneu==3.8.5`/`korvatts==0.1.3`/`faster-whisper==1.2.1` cài `--no-deps` — đã kiểm chứng trên Linux là import được mà không cần gradio/librosa, tiết kiệm ~138 MB so với `pip install` đầy đủ 255 MB).
+  2. FFmpeg: chỉ tải khi bản đóng gói bị thiếu (bản dev) — bình thường đã có sẵn trong installer.
+  3. Model giọng (tải từ Hugging Face, lưu vào `%APPDATA%/com.tradeclip.app/models/`, kiểm tra đúng kích thước từng file — HF không công bố SHA-256 từng file nên KHÔNG có checksum để pin, đừng bịa):
+     - BẮT BUỘC: VieNeu v3 Turbo int8 (~158 MB) + codec MOSS (~86 MB) — tổng lần tải đầu bắt buộc ≈ **374 MB** (Python 10,6 + get-pip 2,3 + wheel 117 + VieNeu int8 158 + codec 86).
+     - Mặc định chọn: faster-whisper base (~141 MB) — cần cho phụ đề theo timing từng từ thật.
+     - Tùy chọn (bỏ chọn để tải nhẹ hơn, mở lại màn hình này tải thêm sau): KorvaTTS (~382 MB), VieNeu fp32 (~453 MB, chỉ khi int8 bị méo tiếng trên CPU không có VNNI).
+     - Tất cả model nếu tải hết: ~785 MiB — quá to để đóng gói kèm installer.
+  - Code: lệnh Rust `setup_status` / `setup_run` trong `src-tauri/src/setup.rs` (manifest nhúng từ `python/setup_manifest.json`, tải có kiểm tra size/SHA-256, giải nén zip có chống zip-slip, sự kiện tiến trình `setup-progress`), màn hình frontend `src/pages/Setup.ts` (móc vào `src/main.ts` trước key gate; nút "Cài đặt lần đầu" trong popup tài khoản để mở lại sau). Bỏ qua được ("Để sau") — khi nào cần giọng/render thì app báo thiếu và mở lại màn hình này.
+- **Bridge tìm đường dẫn mới:** `main.rs` ưu tiên Python embeddable trong app-data, rồi mới tới Python hệ thống (chỉ máy dev); luôn truyền `TRADECLIP_MODEL_DIR`, `HF_HOME=<models>/hf-cache`, `HF_HUB_OFFLINE=1` (bridge không được tự tải model giữa chừng) và `TRADECLIP_FFMPEG` (ffmpeg đóng gói) cho bridge. `tts_bridge.py` đã sửa: layout model mới `vieneu/onnx_int8|onnx_update` + codec qua HF cache, `--precision int8` (mặc định) / `fp32`, faster-whisper dùng thẳng thư mục `models/whisper/base`. `render.py`/`sfx.py` dùng `TRADECLIP_FFMPEG`/`--ffmpeg`, ffprobe tùy chọn, SFX tổng hợp vào thư mục tạm (không ghi vào thư mục resource chỉ-đọc).
+- **Script tải tay (dev):** `scripts/download-models.ps1` / `.sh` đã viết lại từ manifest (không còn TODO tên file/checksum), sinh bởi `scripts/generate-download-scripts.py` — sửa manifest rồi chạy lại generator, đừng sửa tay 2 script đó.
+- **Kích thước installer mới (ước tính, chưa build):** ~113 MB (app ~7 MB + ffmpeg.exe ~105 MB). Lần chạy đầu tải thêm ~374 MB bắt buộc (+141 MB whisper mặc định = ~515 MB tổng lần đầu).
+- **Đã kiểm chứng trên Linux 2026-11-29:** `npm run build` pass (24 modules), `cargo check` pass, `cargo test` **11/11 pass** (cần workaround trên VM này vì thiếu gói -dev GTK/WebKit: tạo file `.pc` stub trong `/tmp/gtk-pc` + symlink `.so` trong `/tmp/gtk-link`, xem `PKG_CONFIG_PATH=/tmp/gtk-pc RUSTFLAGS="-L /tmp/gtk-link" cargo test`; `apt install libgtk-3-dev` bị kẹt do held packages), `py_compile` pass, `tts_bridge.py --check` pass (báo đúng: model chưa có, codec chưa có, whisper chưa có), `download-models.sh --dry-run` pass. **Chưa kiểm chứng, phải chờ build Windows trên GitHub Actions:** toàn bộ luồng setup thật (tải Python embeddable + pip install trên Windows, tải model, `setup_run` chạy thật), màn hình Setup hiển thị, ffmpeg đóng gói có chạy không, voiceover thật + render MP4 thật trên máy Windows.
 
 ### 4.6 Đã thử cài trên VPS của Muse (2026-11-28 tối)
 - VPS là Linux, không phải Windows → không build được .exe, không test được installer Windows.
@@ -87,8 +109,8 @@
 - Không invent API key, mật khẩu admin, dữ liệu khách thật. Chỉ dùng demo seed đã ghi rõ là demo.
 
 ## 6. Việc còn lại (theo thứ tự ưu tiên)
-1. Đưa code lên GitHub repo `hieudo2103-ship-it/tradeclip-ai`, chạy workflow Actions, tải .exe về, cài thử trên máy Windows thật, test: mở app, kích hoạt key, làm 1 video, xuất MP4.
-2. Tải model VieNeu/Korva + cài faster-whisper/onnxruntime (`scripts/download-models.ps1` trên Windows), test voiceover thật + sync giọng-phụ đề.
+1. Đưa code lên GitHub repo `hieudo2103-ship-it/tradeclip-ai` (lưu ý: `sidecars/windows-x64/ffmpeg.exe` 105 MB bị gitignore, KHÔNG upload qua browser được — workflow tự tải lúc build), chạy workflow Actions, tải .exe về, cài thử trên máy Windows thật, test theo đúng thứ tự: mở app → màn hình **Cài đặt lần đầu** tự tải Python + thư viện + model giọng (có tiến trình, ~515 MB lần đầu gồm whisper) → kích hoạt key → làm 1 video (giọng VieNeu thật, phụ đề theo timing thật) → xuất MP4 (ffmpeg đóng gói sẵn).
+2. ~~Tải model VieNeu/Korva + cài faster-whisper/onnxruntime (`scripts/download-models.ps1` trên Windows), test voiceover thật + sync giọng-phụ đề.~~ → Đã thay bằng cơ chế tự tải trong app (mục 4.7); script tay chỉ còn để dev dùng khi cần pre-seed (`scripts/download-models.ps1`, đã viết lại từ manifest, không còn TODO).
 3. Hiếu chọn nguồn giá H1 thật + nguồn lịch kinh tế (nhà cung cấp/chi phí).
 4. Deploy server licence: chọn 1 trong 2 — Cloudflare Workers + D1 (cần tài khoản + domain Hiếu) HOẶC Node + SQLite trên VPS (cần VPS + domain + HTTPS). Nhớ đổi mật khẩu admin trước khi deploy.
 5. Nối 3 mảnh lại: client licence trong app Tauri → URL server thật; trang admin → endpoint server thật (hiện vẫn demo).
