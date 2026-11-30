@@ -30,6 +30,7 @@ end of video) and snaps them to the music beat when music_bpm is set.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import wave
 from pathlib import Path
@@ -106,10 +107,21 @@ def synth(kind: str, out: Path | None = None) -> Path:
 
 
 def synth_all(out_dir: Path) -> dict[str, str]:
-    """Synthesise all three SFX into out_dir. Returns {kind: path}."""
+    """Synthesise all three SFX into out_dir. Returns {kind: path}.
+
+    Existing non-empty WAVs are REUSED, not rewritten: in the installed
+    app the bridge folder is a read-only resource, and the SFX are
+    deterministic (fixed seed), so re-synthesis would be identical anyway.
+    """
     out_dir.mkdir(parents=True, exist_ok=True)
-    return {kind: str(synth(kind, out_dir / f"sfx_{kind}.wav"))
-            for kind in SYNTH}
+    result: dict[str, str] = {}
+    for kind in SYNTH:
+        dest = out_dir / f"sfx_{kind}.wav"
+        if dest.is_file() and dest.stat().st_size > 0:
+            result[kind] = str(dest)
+        else:
+            result[kind] = str(synth(kind, dest))
+    return result
 
 
 def _wav_duration(path: Path) -> float:
@@ -118,14 +130,18 @@ def _wav_duration(path: Path) -> float:
 
 
 def mix_sfx(audio_wav: str | Path, events: list[dict],
-            out_wav: str | Path, sfx_dir: str | Path | None = None) -> dict:
+            out_wav: str | Path, sfx_dir: str | Path | None = None,
+            ffmpeg: str | None = None) -> dict:
     """Mix SFX events into a voiceover WAV using ffmpeg.
 
     events: [{"time": <seconds>, "kind": "swipe"|"money"|"ting"}, ...]
     Returns {"ok": True, "out": ..., "events": [...]} or {"ok": False, ...}.
     If `events` is empty the input is copied unchanged (still via ffmpeg,
     so the output is a clean 48 kHz WAV).
+    `ffmpeg` defaults to $TRADECLIP_FFMPEG (the bundled ffmpeg.exe in the
+    installed app) or "ffmpeg" on PATH.
     """
+    ffmpeg = ffmpeg or os.environ.get("TRADECLIP_FFMPEG") or "ffmpeg"
     audio_wav, out_wav = Path(audio_wav), Path(out_wav)
     out_wav.parent.mkdir(parents=True, exist_ok=True)
     sfx_dir = Path(sfx_dir) if sfx_dir else Path(__file__).resolve().parent / "sfx"
@@ -148,11 +164,11 @@ def mix_sfx(audio_wav: str | Path, events: list[dict],
             + f"[0:a]{mix_inputs}amix=inputs={len(events) + 1}:"
               "normalize=0[mixed]"
         )
-        cmd = ["ffmpeg", "-y", *inputs, "-filter_complex", filter_complex,
+        cmd = [ffmpeg, "-y", *inputs, "-filter_complex", filter_complex,
                "-map", "[mixed]", "-c:a", "pcm_s16le", "-ar", "48000",
                str(out_wav)]
     else:
-        cmd = ["ffmpeg", "-y", "-i", str(audio_wav),
+        cmd = [ffmpeg, "-y", "-i", str(audio_wav),
                "-c:a", "pcm_s16le", "-ar", "48000", str(out_wav)]
     proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:

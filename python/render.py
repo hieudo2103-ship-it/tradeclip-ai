@@ -56,6 +56,9 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -423,28 +426,84 @@ def run(cmd: list[str]) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, capture_output=True, text=True)
 
 
-def ffprobe_info(path: Path) -> dict:
-    proc = run(["ffprobe", "-v", "quiet", "-print_format", "json",
-                "-show_format", "-show_streams", str(path)])
-    if proc.returncode != 0:
-        return {"ok": False, "error": proc.stderr.strip()[:500]}
-    data = json.loads(proc.stdout)
-    video = next((s for s in data.get("streams", []) if s["codec_type"] == "video"), None)
-    audio = next((s for s in data.get("streams", []) if s["codec_type"] == "audio"), None)
+# ---------------------------------------------------------------------------
+# FFmpeg / ffprobe resolution.
+#
+# "Full" install: the app bundles ffmpeg.exe (LGPL static build, gyan.dev)
+# as a Tauri resource and the Rust backend passes its path via the
+# TRADECLIP_FFMPEG env var (or --ffmpeg). Priority:
+#   1. --ffmpeg / --ffprobe flags
+#   2. $TRADECLIP_FFMPEG / $TRADECLIP_FFPROBE
+#   3. ffmpeg / ffprobe on PATH (dev machines)
+# ffprobe is OPTIONAL: without it, verification falls back to parsing
+# `ffmpeg -i` output, so only ffmpeg.exe needs to be bundled.
+# ---------------------------------------------------------------------------
+def resolve_tool(env_var: str, flag: str | None, name: str) -> str | None:
+    if flag:
+        return flag
+    env = os.environ.get(env_var)
+    if env and Path(env).is_file():
+        return env
+    return shutil.which(name)
+
+
+def _probe_via_ffmpeg(ffmpeg: str, path: Path) -> dict:
+    """Read width/height/duration from `ffmpeg -i` (no ffprobe needed)."""
+    proc = run([ffmpeg, "-hide_banner", "-i", str(path)])
+    text = proc.stderr or ""
+    m_res = re.search(r"Video:.*?(\d{3,5})x(\d{3,5})", text)
+    m_dur = re.search(r"Duration: (\d+):(\d+):([\d.]+)", text)
+    if not m_res or not m_dur:
+        return {"ok": False, "error": "could not parse ffmpeg -i output"}
+    h, m, s = int(m_dur.group(1)), int(m_dur.group(2)), float(m_dur.group(3))
     return {
         "ok": True,
-        "width": video["width"] if video else None,
-        "height": video["height"] if video else None,
-        "video_codec": video["codec_name"] if video else None,
-        "duration_s": round(float(data["format"]["duration"]), 3),
-        "has_audio": audio is not None,
-        "audio_codec": audio["codec_name"] if audio else None,
+        "width": int(m_res.group(1)),
+        "height": int(m_res.group(2)),
+        "video_codec": None,
+        "duration_s": round(h * 3600 + m * 60 + s, 3),
+        "has_audio": "Audio:" in text,
+        "audio_codec": None,
     }
 
 
+def ffprobe_info(path: Path, ffprobe: str | None = None,
+                 ffmpeg: str | None = None) -> dict:
+    if ffprobe:
+        proc = run([ffprobe, "-v", "quiet", "-print_format", "json",
+                    "-show_format", "-show_streams", str(path)])
+        if proc.returncode != 0:
+            return {"ok": False, "error": proc.stderr.strip()[:500]}
+        data = json.loads(proc.stdout)
+        video = next((s for s in data.get("streams", []) if s["codec_type"] == "video"), None)
+        audio = next((s for s in data.get("streams", []) if s["codec_type"] == "audio"), None)
+        return {
+            "ok": True,
+            "width": video["width"] if video else None,
+            "height": video["height"] if video else None,
+            "video_codec": video["codec_name"] if video else None,
+            "duration_s": round(float(data["format"]["duration"]), 3),
+            "has_audio": audio is not None,
+            "audio_codec": audio["codec_name"] if audio else None,
+        }
+    # No ffprobe (bundled install): parse `ffmpeg -i` instead.
+    if ffmpeg:
+        return _probe_via_ffmpeg(ffmpeg, path)
+    return {"ok": False, "error": "no ffprobe and no ffmpeg to probe with"}
+
+
 def render(project: dict, audio: Path | None, out: Path,
-           workdir: Path) -> dict:
+           workdir: Path, ffmpeg: str | None = None,
+           ffprobe: str | None = None) -> dict:
     t0 = time.perf_counter()
+    ffmpeg = ffmpeg or resolve_tool("TRADECLIP_FFMPEG", None, "ffmpeg")
+    if not ffmpeg:
+        return {"ok": False, "error": "ffmpeg not found",
+                "action": "setup_ffmpeg",
+                "detail": ("No bundled ffmpeg.exe and none on PATH — run the "
+                           "app's first-run setup (it downloads the LGPL "
+                           "static build) or install FFmpeg manually.")}
+    ffprobe = ffprobe or resolve_tool("TRADECLIP_FFPROBE", None, "ffprobe")
     validation = validate_trade_plan(project)
     if not validation["ok"]:
         return {"ok": False, "error": validation["error"],
@@ -468,12 +527,15 @@ def render(project: dict, audio: Path | None, out: Path,
     draw_s = round(time.perf_counter() - t0, 2)
 
     # --- audio: voiceover + hidden SFX mix ---------------------------------
+    # SFX are synthesised into the temp workdir, NOT into the bridge folder:
+    # in the installed app the bridge folder is a read-only resource.
     audio_note = None
     mixed = None
     if audio and audio.exists():
         events = derive_sfx_events(project)
         mixed_path = workdir / "audio_mixed.wav"
-        res = mix_sfx(audio, events, mixed_path)
+        res = mix_sfx(audio, events, mixed_path,
+                      sfx_dir=workdir / "sfx", ffmpeg=ffmpeg)
         if res["ok"]:
             mixed = mixed_path
             audio_note = f"voiceover + SFX mixed ({len(events)} events)"
@@ -484,7 +546,7 @@ def render(project: dict, audio: Path | None, out: Path,
         audio_note = "no audio supplied — silent video rendered (no voice invented)"
 
     # --- encode -------------------------------------------------------------
-    cmd = ["ffmpeg", "-y",
+    cmd = [ffmpeg, "-y",
            "-framerate", str(KEYFRAME_FPS),
            "-i", str(frames_dir / "frame_%04d.png")]
     if mixed is not None:
@@ -505,7 +567,7 @@ def render(project: dict, audio: Path | None, out: Path,
         return {"ok": False, "error": "ffmpeg encode failed",
                 "ffmpeg_stderr": proc.stderr.strip().splitlines()[-5:]}
 
-    probe = ffprobe_info(out)
+    probe = ffprobe_info(out, ffprobe=ffprobe, ffmpeg=ffmpeg)
     total_s = round(time.perf_counter() - t0, 2)
     ok_dims = probe.get("width") == W and probe.get("height") == H
     ok_dur = abs(probe.get("duration_s", 0) - duration) <= 0.6
@@ -551,19 +613,25 @@ SAMPLE_PROJECT = {
 }
 
 
-def smoke_test(out: Path) -> dict:
+def smoke_test(out: Path, ffmpeg: str | None = None,
+               ffprobe: str | None = None) -> dict:
     """Render a real 15 s sample video with a generated tone as audio."""
+    ffmpeg = ffmpeg or resolve_tool("TRADECLIP_FFMPEG", None, "ffmpeg")
+    if not ffmpeg:
+        return {"ok": False, "error": "ffmpeg not found",
+                "action": "setup_ffmpeg"}
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="tradeclip-smoke-") as td:
         workdir = Path(td)
         tone = workdir / "tone.wav"
-        proc = run(["ffmpeg", "-y", "-f", "lavfi",
+        proc = run([ffmpeg, "-y", "-f", "lavfi",
                     "-i", "sine=frequency=440:duration=15",
                     "-c:a", "pcm_s16le", "-ar", "48000", str(tone)])
         if proc.returncode != 0:
             return {"ok": False, "error": "could not generate test tone audio",
                     "ffmpeg_stderr": proc.stderr.strip().splitlines()[-3:]}
-        result = render(dict(SAMPLE_PROJECT), tone, out, workdir)
+        result = render(dict(SAMPLE_PROJECT), tone, out, workdir,
+                        ffmpeg=ffmpeg, ffprobe=ffprobe)
         result["smoke_test"] = True
         result["note"] = ("Tone audio stands in for the real TTS voiceover "
                           "(no model installed yet). Video frames, chart, "
@@ -579,13 +647,17 @@ def main(argv: list[str] | None = None) -> int:
                          "render_video --project-json '<json>')")
     ap.add_argument("--audio", help="Voiceover WAV (optional; silent video if omitted)")
     ap.add_argument("--out", help="Output MP4 path (default: out/<pair>-<timestamp>.mp4)")
+    ap.add_argument("--ffmpeg", help="ffmpeg binary (default: $TRADECLIP_FFMPEG or ffmpeg on PATH)")
+    ap.add_argument("--ffprobe", help="ffprobe binary (optional; falls back to parsing `ffmpeg -i`)")
     ap.add_argument("--smoke-test", action="store_true",
                     help="Render the built-in 15 s XAUUSD sample and verify it")
     args = ap.parse_args(argv)
 
+    ffmpeg = resolve_tool("TRADECLIP_FFMPEG", args.ffmpeg, "ffmpeg")
+    ffprobe = resolve_tool("TRADECLIP_FFPROBE", args.ffprobe, "ffprobe")
     if args.smoke_test:
         out = Path(args.out or (PROJECT_ROOT / "out" / "smoke-test.mp4"))
-        result = smoke_test(out)
+        result = smoke_test(out, ffmpeg=ffmpeg, ffprobe=ffprobe)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0 if result["ok"] else 1
 
@@ -618,7 +690,8 @@ def main(argv: list[str] | None = None) -> int:
         out = PROJECT_ROOT / "out" / f"{pair}-{stamp}.mp4"
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="tradeclip-render-") as td:
-        result = render(project, audio, out, Path(td))
+        result = render(project, audio, out, Path(td),
+                        ffmpeg=ffmpeg, ffprobe=ffprobe)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0 if result["ok"] else 1
 
