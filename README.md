@@ -240,7 +240,7 @@ Khách cài xong KHÔNG phải cài thêm Python / FFmpeg / model bằng tay.
 
 **Cái gì đi kèm installer (~113 MB):**
 - Thư mục `python/` (TTS bridge, render, SFX, chart data) qua `resources` trong `src-tauri/tauri.conf.json`.
-- `ffmpeg.exe` (~105 MB, LGPL 9.1 essentials của gyan.dev). File này bị gitignore nên **không push lên GitHub được** — workflow GitHub Actions tự tải lúc build (bước "Download FFmpeg"), kiểm tra SHA-256 của file zip và kiểm tra `ffmpeg -version` không có cờ GPL/non-free. `ffprobe.exe` không đóng gói — `render.py` tự đọc thông tin video bằng `ffmpeg -i` khi không có ffprobe.
+- `ffmpeg.exe` (~132 MB, LGPL 9.1 static của BtbN/FFmpeg-Builds). File này bị gitignore nên **không push lên GitHub được** — workflow GitHub Actions tự tải lúc build (bước "Download FFmpeg"), kiểm tra SHA-256 của file zip và kiểm tra `ffmpeg -version` không có cờ GPL/non-free. `ffprobe.exe` không đóng gói — `render.py` tự đọc thông tin video bằng `ffmpeg -i` khi không có ffprobe. Không dùng gyan.dev 9.1 "essentials": bản đó chứa `--enable-gpl`, không phải LGPL.
 
 **Cái gì app tự tải ở lần chạy đầu (màn hình "Cài đặt lần đầu", hiện trước màn hình kích hoạt key):**
 - Python 3.12.10 embeddable (~10,6 MB) + pip + bộ thư viện tối thiểu (29 wheel, 117 MB: onnxruntime, faster-whisper, Pillow, numpy, soundfile, requests + `vieneu==3.8.5` / `korvatts==0.1.3` / `faster-whisper==1.2.1` cài `--no-deps`).
