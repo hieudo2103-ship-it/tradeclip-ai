@@ -7,6 +7,7 @@ import "./style.css";
 import { createActivationGate } from "./pages/ActivationGate";
 import { createAdvancedPage } from "./pages/Advanced";
 import { createBasicPage } from "./pages/Basic";
+import { createSetupPage } from "./pages/Setup";
 import { clearActivation, getActivation, loadSavedApis, type ActivationInfo } from "./lib/store";
 import { DEFAULT_TRADE_PLAN, type TradePlan } from "./lib/trade-plan";
 
@@ -16,9 +17,53 @@ let plan: TradePlan = { ...DEFAULT_TRADE_PLAN };
 let activation: ActivationInfo | null = getActivation();
 let view: "basic" | "advanced" = "basic";
 
+// First-run setup: checked once per app launch (desktop only). When the
+// Rust backend reports something is still missing (Python runtime,
+// packages, FFmpeg, voice models), the setup screen shows BEFORE the
+// activation gate — a customer installs and can use the app right away,
+// with no manual installs. Web preview has no backend and skips it.
+let setupChecked = false;
+let setupNeeded = false;
+let setupForce = false;
+
+async function checkSetup(): Promise<void> {
+  if (setupChecked) return;
+  setupChecked = true;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    const status = (await invoke("setup_status")) as { needs_setup?: boolean };
+    setupNeeded = !!status?.needs_setup;
+  } catch {
+    setupNeeded = false; // web preview / dev without the Rust backend
+  }
+}
+
 function mount(): void {
   const root = document.querySelector<HTMLElement>("#app");
   if (!root) return;
+
+  if (!setupChecked) {
+    root.replaceChildren();
+    const loading = document.createElement("div");
+    loading.className = "gate";
+    loading.innerHTML = `<div class="gate-card"><p class="muted">Đang kiểm tra cài đặt lần đầu…</p></div>`;
+    root.appendChild(loading);
+    void checkSetup().then(() => mount());
+    return;
+  }
+
+  if (setupNeeded || setupForce) {
+    root.replaceChildren();
+    root.appendChild(
+      createSetupPage(() => {
+        setupNeeded = false;
+        setupForce = false;
+        mount();
+      }),
+    );
+    return;
+  }
+
   root.replaceChildren();
 
   if (!activation) {
@@ -98,12 +143,17 @@ function mount(): void {
       <p>API đã lưu: ${apis.length}</p>
       <p>Phiên bản: ${APP_VERSION} · <button type="button" class="btn btn-ghost btn-small" data-check-update>Kiểm tra cập nhật</button> <span class="muted small" data-update-result></span></p>
       <div class="account-actions">
+        <button type="button" class="btn btn-ghost btn-small" data-setup>Cài đặt lần đầu</button>
         <button type="button" class="btn btn-ghost btn-small" data-change-key>Đổi key</button>
         <button type="button" class="btn btn-ghost btn-small" data-logout>Đăng xuất</button>
       </div>`;
     accountPopup.querySelector("[data-check-update]")?.addEventListener("click", () => {
       const result = accountPopup.querySelector<HTMLElement>("[data-update-result]");
       if (result) result.textContent = "Bạn đang dùng bản mới nhất (kiểm tra qua version.json trên máy chủ — chưa có trong bản frontend).";
+    });
+    accountPopup.querySelector("[data-setup]")?.addEventListener("click", () => {
+      setupForce = true;
+      mount();
     });
     accountPopup.querySelector("[data-change-key]")?.addEventListener("click", () => {
       clearActivation();

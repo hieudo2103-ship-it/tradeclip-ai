@@ -167,6 +167,14 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--gold)
 .api-status { font-size: 13px; }
 .collapsible-card .collapsible-head { border-bottom: 0; font-size: 15px; }
 
+/* --- First-run setup --- */
+.setup-card { width: min(560px, 100%); }
+.setup-stages { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+.setup-stage { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; }
+.setup-stage input { accent-color: var(--gold); margin-top: 3px; }
+.setup-progress { height: 10px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; margin-top: 12px; }
+.setup-progress-fill { height: 100%; background: var(--gold); transition: width 0.2s ease; }
+
 @media (max-width: 860px) {
   .preview-grid { grid-template-columns: 1fr; }
   .topic-row { grid-template-columns: 1fr; }
