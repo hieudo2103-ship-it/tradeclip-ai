@@ -5,7 +5,8 @@
 //   licence_activate, licence_status, licence_logout, licence_deactivate,
 //   store_secret, get_secret, delete_secret,
 //   tts_synthesize, render_video,
-//   api_detect, open_export_folder.
+//   api_detect, open_export_folder,
+//   setup_status, setup_run (first-run setup: Python + FFmpeg + models).
 //
 // Rules carried over from the spec (SPEC.md, CHECKLIST.md, docs/):
 //   * 1 licence key = 1 machine. The licence server is the source of
@@ -27,6 +28,8 @@ use sha2::{Digest, Sha256};
 use tauri::Manager;
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_store::StoreExt;
+
+mod setup;
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -570,11 +573,135 @@ fn delete_secret(service: String, account: String) -> Result<serde_json::Value, 
 // workstream; this backend only spawns them and parses their JSON stdout.
 // ---------------------------------------------------------------------------
 
+/// Per-user writable data dir (Tauri app_data_dir, e.g.
+/// %APPDATA%/com.tradeclip.app on Windows). The first-run setup stores
+/// the Python runtime, downloaded FFmpeg and all models here.
+pub fn app_data_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
+    app.path().app_data_dir().ok()
+}
+
+/// Model root: $TRADECLIP_MODEL_DIR when set (dev), else
+/// <app-data>/models. The first-run setup downloads into this dir.
+pub fn models_dir(app: &tauri::AppHandle) -> PathBuf {
+    if let Ok(dir) = std::env::var("TRADECLIP_MODEL_DIR") {
+        if !dir.is_empty() {
+            return PathBuf::from(dir);
+        }
+    }
+    match app_data_dir(app) {
+        Some(d) => d.join("models"),
+        None => PathBuf::from("models"),
+    }
+}
+
+/// Bundled ffmpeg.exe (Tauri resource in the "full" installer) or the
+/// copy the first-run setup downloaded into app-data/bin — else None
+/// (the bridge then falls back to ffmpeg on PATH).
+pub fn find_ffmpeg(app: &tauri::AppHandle) -> Option<PathBuf> {
+    if let Ok(res) = app.path().resource_dir() {
+        for cand in [res.join("ffmpeg.exe"), res.join("bin").join("ffmpeg.exe")] {
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(d) = exe.parent() {
+            for cand in [d.join("resources").join("ffmpeg.exe"), d.join("ffmpeg.exe")] {
+                if cand.is_file() {
+                    return Some(cand);
+                }
+            }
+        }
+    }
+    if let Some(data) = app_data_dir(app) {
+        let cand = data.join("bin").join("ffmpeg.exe");
+        if cand.is_file() {
+            return Some(cand);
+        }
+    }
+    None
+}
+
+/// The Python runtime: the first-run setup's embeddable copy in app-data.
+/// (A bundled python/ folder is not shipped in v0.2 — see HANDOVER.md.)
+pub fn find_python_runtime(app: &tauri::AppHandle) -> Option<PathBuf> {
+    if let Some(data) = app_data_dir(app) {
+        let cand = if cfg!(windows) {
+            data.join("python-runtime").join("python.exe")
+        } else {
+            data.join("python-runtime").join("bin").join("python3")
+        };
+        if cand.is_file() {
+            return Some(cand);
+        }
+    }
+    None
+}
+
+/// System Python (dev machines only). The installed app never relies on
+/// this: the first-run setup provides its own runtime.
+fn find_system_python() -> Option<String> {
+    for cand in ["python3", "python"] {
+        if which_cmd(cand) {
+            return Some(cand.to_string());
+        }
+    }
+    None
+}
+
+fn which_cmd(cmd: &str) -> bool {
+    // Minimal PATH lookup without a new dependency.
+    if let Ok(path) = std::env::var("PATH") {
+        let sep = if cfg!(windows) { ';' } else { ':' };
+        for dir in path.split(sep) {
+            if dir.is_empty() {
+                continue;
+            }
+            let p = PathBuf::from(dir).join(cmd);
+            if p.is_file() {
+                return true;
+            }
+            if cfg!(windows) && p.with_extension("exe").is_file() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Environment passed to every Python bridge process.
+fn python_env(app: &tauri::AppHandle) -> Vec<(String, String)> {
+    let models = models_dir(app);
+    let mut env: Vec<(String, String)> = vec![
+        (
+            "TRADECLIP_MODEL_DIR".into(),
+            models.to_string_lossy().into_owned(),
+        ),
+        (
+            "HF_HOME".into(),
+            models.join("hf-cache").to_string_lossy().into_owned(),
+        ),
+        // Never let a bridge silently download a model mid-synthesis:
+        // the first-run setup is the only place downloads happen.
+        ("HF_HUB_OFFLINE".into(), "1".into()),
+    ];
+    if let Some(ff) = find_ffmpeg(app) {
+        env.push((
+            "TRADECLIP_FFMPEG".into(),
+            ff.to_string_lossy().into_owned(),
+        ));
+    }
+    env
+}
+
 /// Locate a Python bridge script. Search order:
 ///   1. env override (TRADECLIP_TTS_BRIDGE / TRADECLIP_RENDER_SCRIPT)
 ///   2. <resource_dir>/python/<script>  (bundled app)
 ///   3. <current_dir>/python/<script>   (dev run from project root)
 ///   4. <exe_dir>/../../../python/<script> (dev run from src-tauri/target/*)
+///   5. <exe_dir>/resources/python/<script> (installed app, extra safety)
+///   6. <repo>/python/<script> via CARGO_MANIFEST_DIR (cargo tauri dev)
 fn find_bridge(app: &tauri::AppHandle, env_var: &str, script: &str) -> Option<PathBuf> {
     if let Ok(p) = std::env::var(env_var) {
         let p = PathBuf::from(p.trim());
@@ -592,56 +719,55 @@ fn find_bridge(app: &tauri::AppHandle, env_var: &str, script: &str) -> Option<Pa
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             candidates.push(dir.join("../../../python").join(script));
+            candidates.push(dir.join("resources").join("python").join(script));
+            candidates.push(dir.join("python").join(script));
         }
+    }
+    if let Some(manifest_dir) = option_env!("CARGO_MANIFEST_DIR") {
+        candidates.push(
+            PathBuf::from(manifest_dir)
+                .join("..")
+                .join("python")
+                .join(script),
+        );
     }
     candidates.into_iter().find(|p| p.is_file())
 }
 
-fn find_python() -> &'static str {
-    // Prefer python3 (macOS/Linux); Windows installs usually expose
-    // `python`. The spawn below falls back if the first binary is missing.
-    if cfg!(windows) {
-        "python"
-    } else {
-        "python3"
-    }
+/// Same as find_bridge, without an env override (for setup.rs).
+pub fn find_bridge_file(app: &tauri::AppHandle, script: &str) -> Option<PathBuf> {
+    find_bridge(app, "", script)
 }
 
 /// Run a Python bridge and parse the JSON object it prints on stdout.
 /// Contract (see src-tauri/README.md): the bridge prints exactly one
 /// JSON object on stdout; progress/logs go to stderr.
-async fn run_bridge(script: PathBuf, args: &[String]) -> Result<serde_json::Value, String> {
+///
+/// Python resolution: the first-run setup's embeddable runtime first,
+/// then system Python (dev machines only). The bridge always runs with
+/// TRADECLIP_MODEL_DIR / HF_HOME / HF_HUB_OFFLINE=1 and TRADECLIP_FFMPEG
+/// (bundled ffmpeg.exe) set, so it finds the installed runtime pieces
+/// without depending on the customer's PATH.
+async fn run_bridge(
+    app: &tauri::AppHandle,
+    script: PathBuf,
+    args: &[String],
+) -> Result<serde_json::Value, String> {
     use tokio::process::Command as TokioCommand;
 
-    let mut last_err: Option<std::io::Error> = None;
-    let mut output = None;
-    for bin in [find_python(), "python3", "python"] {
-        match TokioCommand::new(bin)
-            .arg(&script)
-            .args(args)
-            .output()
-            .await
-        {
-            Ok(o) => {
-                output = Some(o);
-                break;
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                last_err = Some(e);
-                continue;
-            }
-            Err(e) => return Err(format!("Không chạy được Python ({}): {}", bin, e)),
-        }
-    }
-    let output = match output {
-        Some(o) => o,
-        None => {
-            return Err(format!(
-                "Không tìm thấy Python trên máy (đã thử python3/python{}). Cài Python 3 rồi thử lại.",
-                last_err.map(|e| format!(": {}", e)).unwrap_or_default()
-            ))
-        }
-    };
+    let python = find_python_runtime(app)
+        .map(|p| p.to_string_lossy().into_owned())
+        .or_else(find_system_python)
+        .ok_or_else(|| {
+            "Chưa có Python để chạy giọng đọc / dựng video. Mở màn hình \"Cài đặt lần đầu\" để app tự tải Python, thư viện và model giọng đọc (chỉ cần làm 1 lần).".to_string()
+        })?;
+    let output = TokioCommand::new(&python)
+        .arg(&script)
+        .args(args)
+        .envs(python_env(app))
+        .output()
+        .await
+        .map_err(|e| format!("Không chạy được Python ({}): {}", python, e))?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -699,8 +825,8 @@ async fn tts_synthesize(
 
     let Some(script) = find_bridge(&app, "TRADECLIP_TTS_BRIDGE", "tts_bridge.py") else {
         return Err(
-            "Chưa có cầu nối TTS (python/tts_bridge.py) và chưa tải model giọng đọc — \
-             chạy scripts/download-models rồi thử lại. App không tạo giọng giả để thay thế."
+            "Chưa có cầu nối TTS (python/tts_bridge.py) trong bản cài — \
+             cài đặt lại app hoặc chạy lại bước cài đặt lần đầu. App không tạo giọng giả để thay thế."
                 .to_string(),
         );
     };
@@ -723,7 +849,7 @@ async fn tts_synthesize(
         "--out".to_string(),
         out_path.to_string_lossy().into_owned(),
     ];
-    let result = tokio::time::timeout(Duration::from_secs(300), run_bridge(script, &args))
+    let result = tokio::time::timeout(Duration::from_secs(300), run_bridge(&app, script, &args))
         .await
         .map_err(|_| "Tạo giọng đọc quá lâu (hết 5 phút) — thử đoạn ngắn hơn hoặc kiểm tra model TTS.".to_string())??;
 
@@ -767,14 +893,14 @@ async fn render_video(
 
     let Some(script) = find_bridge(&app, "TRADECLIP_RENDER_SCRIPT", "render.py") else {
         return Err(
-            "Chưa có cầu nối render (python/render.py) và chưa có FFmpeg — \
-             chạy scripts/download-ffmpeg rồi thử lại. App không tạo video giả để thay thế."
+            "Chưa có cầu nối render (python/render.py) trong bản cài — \
+             cài đặt lại app hoặc chạy lại bước cài đặt lần đầu. App không tạo video giả để thay thế."
                 .to_string(),
         );
     };
 
     let args = vec!["--project-json".to_string(), project_json];
-    let result = tokio::time::timeout(Duration::from_secs(600), run_bridge(script, &args))
+    let result = tokio::time::timeout(Duration::from_secs(600), run_bridge(&app, script, &args))
         .await
         .map_err(|_| "Render quá lâu (hết 10 phút) — thử video ngắn hơn hoặc kiểm tra FFmpeg.".to_string())??;
 
@@ -969,7 +1095,9 @@ fn main() {
             tts_synthesize,
             render_video,
             api_detect,
-            open_export_folder
+            open_export_folder,
+            setup::setup_status,
+            setup::setup_run
         ])
         .run(tauri::generate_context!())
         .expect("error while running TradeClip AI");
